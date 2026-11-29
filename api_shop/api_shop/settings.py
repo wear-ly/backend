@@ -140,6 +140,7 @@ INSTALLED_APPS = [
     "favorites",
     "shopping_cart",
     "orders",
+    "reviews",
     "cloudinary_storage",
     "cloudinary",
 ]
