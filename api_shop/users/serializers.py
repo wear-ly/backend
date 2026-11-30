@@ -1,5 +1,6 @@
 import os
 
+from django.apps import apps
 from django.contrib.auth import get_user_model
 from django.contrib.auth.password_validation import validate_password
 from django.core.cache import cache
@@ -15,6 +16,36 @@ from rest_framework_simplejwt.tokens import RefreshToken
 from users.models import Term, UserTermsAcceptance
 
 User = get_user_model()
+
+
+def _clean_google_name(value):
+    if not isinstance(value, str):
+        return None
+    cleaned = value.strip()
+    if not cleaned:
+        return None
+    max_length = (
+        apps.get_model("profiles", "Profile")._meta.get_field("first_name").max_length
+    )
+    return cleaned[:max_length]
+
+
+def _fill_empty_profile_names(user, id_info):
+    profile = user.profile
+    updated = []
+    for field, claim in (
+        ("first_name", "given_name"),
+        ("last_name", "family_name"),
+    ):
+        if getattr(profile, field) not in (None, ""):
+            continue
+        cleaned = _clean_google_name(id_info.get(claim))
+        if cleaned is None:
+            continue
+        setattr(profile, field, cleaned)
+        updated.append(field)
+    if updated:
+        profile.save(update_fields=updated)
 
 
 class GoogleAuthSerializer(serializers.Serializer):
@@ -33,7 +64,12 @@ class GoogleAuthSerializer(serializers.Serializer):
             ]:
                 raise serializers.ValidationError("Wrong issuer.")
 
+            if id_info.get("email_verified") is not True:
+                raise serializers.ValidationError("Email is not verified by Google.")
+
             return id_info
+        except serializers.ValidationError:
+            raise
         except Exception as e:
             raise serializers.ValidationError(f"Invalid Google token: {str(e)}")
 
@@ -44,12 +80,12 @@ class GoogleAuthSerializer(serializers.Serializer):
 
     def create(self, validated_data):
         id_info = validated_data.pop("token")
-        email = id_info.get("email").lower()
-
-        if not email:
+        email = id_info.get("email")
+        if not isinstance(email, str) or not email.strip():
             raise serializers.ValidationError(
                 {"detail": "Email not provided by Google."}
             )
+        email = email.strip().lower()
 
         with transaction.atomic():
             user, created = User.objects.get_or_create(
@@ -61,6 +97,8 @@ class GoogleAuthSerializer(serializers.Serializer):
                 raise serializers.ValidationError(
                     {"detail": "User account is disabled."}
                 )
+
+            _fill_empty_profile_names(user, id_info)
 
             try:
                 terms = Term.objects.filter(is_active=True).latest("created_at")
