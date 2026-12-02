@@ -13,12 +13,12 @@ from rest_framework_simplejwt.exceptions import InvalidToken
 from rest_framework_simplejwt.serializers import TokenRefreshSerializer
 from rest_framework_simplejwt.tokens import RefreshToken
 
-from users.models import Term, UserTermsAcceptance
+from users.models import CustomUser, Term, UserTermsAcceptance
 
 User = get_user_model()
 
 
-def _clean_google_name(value):
+def _clean_google_name(value: object) -> str | None:
     if not isinstance(value, str):
         return None
     cleaned = value.strip()
@@ -30,7 +30,7 @@ def _clean_google_name(value):
     return cleaned[:max_length]
 
 
-def _fill_empty_profile_names(user, id_info):
+def _fill_empty_profile_names(user: CustomUser, id_info: dict[str, object]) -> None:
     profile = user.profile
     updated = []
     for field, claim in (
