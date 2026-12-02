@@ -1,14 +1,17 @@
 from decimal import ROUND_HALF_UP, Decimal
 
+from django.core.files.uploadedfile import UploadedFile
 from django.db import IntegrityError, transaction
-from django.db.models import Avg, Count
+from django.db.models import Avg, Count, QuerySet
 from orders.models import OrderItem, OrderStatus
+from products.models import Product
+from users.models import CustomUser
 
 from .exceptions import DuplicateReview
 from .models import MediaType, Review, ReviewMedia
 
 
-def has_delivered_purchase(user, product):
+def has_delivered_purchase(user: CustomUser, product: Product) -> bool:
     return OrderItem.objects.filter(
         order__user=user,
         order__status=OrderStatus.DELIVERED,
@@ -16,15 +19,16 @@ def has_delivered_purchase(user, product):
     ).exists()
 
 
-def review_stats(queryset):
-    total = queryset.count()
-    if total == 0:
+def review_stats(queryset: QuerySet[Review]) -> dict[str, object]:
+    raw = queryset.aggregate(total=Count("id"), avg=Avg("rating"))
+    total = raw["total"] or 0
+    if not total:
         average = None
     else:
-        raw = queryset.aggregate(avg=Avg("rating"))["avg"]
-        if isinstance(raw, float):
-            raw = Decimal(str(raw))
-        average = float(Decimal(raw).quantize(Decimal("0.1"), rounding=ROUND_HALF_UP))
+        value = raw["avg"]
+        if isinstance(value, float):
+            value = Decimal(str(value))
+        average = float(Decimal(value).quantize(Decimal("0.1"), rounding=ROUND_HALF_UP))
 
     distribution = {str(star): 0 for star in range(1, 6)}
     for row in queryset.values("rating").annotate(total=Count("id")):
@@ -37,7 +41,15 @@ def review_stats(queryset):
     }
 
 
-def create_review(*, user, product, rating, comment, photos, videos):
+def create_review(
+    *,
+    user: CustomUser,
+    product: Product,
+    rating: int,
+    comment: str,
+    photos: list[UploadedFile],
+    videos: list[UploadedFile],
+) -> Review:
     try:
         with transaction.atomic():
             review = Review.objects.create(
@@ -52,7 +64,11 @@ def create_review(*, user, product, rating, comment, photos, videos):
         raise DuplicateReview from exc
 
 
-def _store_media(review, photos, videos):
+def _store_media(
+    review: Review,
+    photos: list[UploadedFile],
+    videos: list[UploadedFile],
+) -> None:
     stored = []
     try:
         for index, photo in enumerate(photos):

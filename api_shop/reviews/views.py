@@ -1,3 +1,4 @@
+from django.db.models import Prefetch
 from drf_spectacular.utils import (
     OpenApiExample,
     OpenApiParameter,
@@ -5,7 +6,7 @@ from drf_spectacular.utils import (
     extend_schema,
     extend_schema_view,
 )
-from rest_framework import mixins, serializers, status
+from rest_framework import mixins, status
 from rest_framework.pagination import PageNumberPagination
 from rest_framework.parsers import FormParser, JSONParser, MultiPartParser
 from rest_framework.permissions import AllowAny, IsAuthenticated
@@ -13,8 +14,12 @@ from rest_framework.response import Response
 from rest_framework.serializers import ValidationError
 from rest_framework.viewsets import GenericViewSet
 
-from .models import Review
-from .serializers import ReviewCreateSerializer, ReviewSerializer
+from .models import Review, ReviewMedia
+from .serializers import (
+    ReviewCreateSerializer,
+    ReviewListResponseSerializer,
+    ReviewSerializer,
+)
 from .services import review_stats
 
 REVIEW_EXAMPLE = {
@@ -36,16 +41,6 @@ REVIEW_EXAMPLE = {
         },
     ],
 }
-
-
-class ReviewListResponseSerializer(serializers.Serializer):
-    count = serializers.IntegerField()
-    next = serializers.CharField(allow_null=True)
-    previous = serializers.CharField(allow_null=True)
-    results = ReviewSerializer(many=True)
-    average_rating = serializers.FloatField(allow_null=True)
-    reviews_count = serializers.IntegerField()
-    rating_distribution = serializers.DictField(child=serializers.IntegerField())
 
 
 @extend_schema_view(
@@ -124,7 +119,12 @@ class ReviewViewSet(mixins.ListModelMixin, mixins.CreateModelMixin, GenericViewS
     def get_queryset(self):
         if getattr(self, "swagger_fake_view", False):
             return Review.objects.none()
-        return Review.objects.select_related("user__profile").prefetch_related("media")
+        return Review.objects.select_related("user__profile").prefetch_related(
+            Prefetch(
+                "media",
+                queryset=ReviewMedia.objects.order_by("media_type", "sort_order", "id"),
+            )
+        )
 
     def list(self, request, *args, **kwargs):
         product = request.query_params.get("product")

@@ -11,7 +11,7 @@ from drf_spectacular.generators import SchemaGenerator
 from orders.models import Order, OrderItem, OrderStatus
 from rest_framework.test import APIClient
 
-from reviews.models import Review, ReviewMedia
+from reviews.models import MediaType, Review, ReviewMedia
 from reviews.utils import IMAGE_MAX_BYTES, VIDEO_MAX_BYTES
 
 pytestmark = pytest.mark.django_db
@@ -397,6 +397,41 @@ def test_list_is_paginated(make_variant):
     assert len(body["results"]) == 15
     assert body["next"]
     assert body["reviews_count"] == 16
+
+
+def test_deleting_user_deletes_their_review_and_media_file(
+    user, other_user, make_variant, local_media
+):
+    product = make_variant().product
+    review = Review.objects.create(
+        user=user,
+        product=product,
+        rating=5,
+        comment="Great",
+    )
+    kept = Review.objects.create(
+        user=other_user,
+        product=product,
+        rating=4,
+        comment="Still here",
+    )
+    media = ReviewMedia(
+        review=review,
+        media_type=MediaType.IMAGE,
+        sort_order=0,
+        file=uploaded("shot.png"),
+    )
+    media.save()
+    stored_name = media.file.name
+    storage = ReviewMedia._meta.get_field("file").storage
+    assert storage.exists(stored_name)
+
+    user.delete()
+
+    assert not Review.objects.filter(pk=review.pk).exists()
+    assert not ReviewMedia.objects.filter(pk=media.pk).exists()
+    assert not storage.exists(stored_name)
+    assert Review.objects.filter(pk=kept.pk).exists()
 
 
 def test_reviews_are_documented_in_swagger_schema():

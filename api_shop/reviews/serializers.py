@@ -1,3 +1,6 @@
+from collections.abc import Mapping
+
+from django.core.files.uploadedfile import UploadedFile
 from drf_spectacular.types import OpenApiTypes
 from drf_spectacular.utils import extend_schema_field
 from products.models import Product
@@ -27,7 +30,7 @@ class ReviewMediaSerializer(serializers.ModelSerializer):
         fields = ("url", "media_type", "sort_order")
 
     @extend_schema_field(serializers.CharField())
-    def get_url(self, media):
+    def get_url(self, media: ReviewMedia) -> str:
         if not media.file:
             return ""
         return media.file.url
@@ -42,7 +45,7 @@ class ReviewSerializer(serializers.ModelSerializer):
         fields = ("id", "author", "rating", "comment", "created_at", "media")
 
     @extend_schema_field(serializers.CharField())
-    def get_author(self, review):
+    def get_author(self, review: Review) -> str:
         profile = getattr(review.user, "profile", None)
         if profile is None:
             return "Customer"
@@ -65,6 +68,16 @@ class ReviewSerializer(serializers.ModelSerializer):
             many=True,
             context=self.context,
         ).data
+
+
+class ReviewListResponseSerializer(serializers.Serializer):
+    count = serializers.IntegerField()
+    next = serializers.CharField(allow_null=True)
+    previous = serializers.CharField(allow_null=True)
+    results = ReviewSerializer(many=True)
+    average_rating = serializers.FloatField(allow_null=True)
+    reviews_count = serializers.IntegerField()
+    rating_distribution = serializers.DictField(child=serializers.IntegerField())
 
 
 @extend_schema_field(OpenApiTypes.BINARY)
@@ -94,7 +107,7 @@ class ReviewCreateSerializer(serializers.Serializer):
         help_text="Optional. One video: mp4 or webm, 30 MB.",
     )
 
-    def to_internal_value(self, data):
+    def to_internal_value(self, data: Mapping[str, object]) -> dict[str, object]:
         payload = {
             "product": data.get("product"),
             "rating": data.get("rating"),
@@ -102,7 +115,7 @@ class ReviewCreateSerializer(serializers.Serializer):
         }
         return super().to_internal_value(payload)
 
-    def validate(self, attrs):
+    def validate(self, attrs: dict[str, object]) -> dict[str, object]:
         request = self.context["request"]
         user = request.user
         product = attrs["product"]
@@ -145,7 +158,7 @@ class ReviewCreateSerializer(serializers.Serializer):
             ) from exc
 
 
-def _validate_upload(uploaded, *, kind):
+def _validate_upload(uploaded: UploadedFile, *, kind: str) -> None:
     extension = file_extension(uploaded.name)
     allowed = IMAGE_EXTENSIONS if kind == "image" else VIDEO_EXTENSIONS
     field = "photos" if kind == "image" else "video"
