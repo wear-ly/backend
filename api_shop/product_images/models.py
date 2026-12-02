@@ -64,9 +64,8 @@ class ProductImage(TimeStampMixin):
 
         extension = file_extension(image.name)
         if extension not in ALLOWED_EXTENSIONS:
-            raise ValidationError(
-                {"image": "Allowed files: jpg, jpeg, png, webp, mp4, webm."}
-            )
+            allowed = ", ".join(sorted(ALLOWED_EXTENSIONS))
+            raise ValidationError({"image": f"Allowed files: {allowed}."})
 
         self.media_type = media_kind_for_filename(image.name)
         limit = (
