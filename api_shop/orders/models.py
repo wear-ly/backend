@@ -1,7 +1,17 @@
+import uuid
+from datetime import datetime, timedelta
+
 from addons.mixins import TimeStampMixin
 from django.conf import settings
 from django.db import models
+from django.utils import timezone
 from product_variants.models import ProductVariant
+
+CHECKOUT_SESSION_TTL = timedelta(hours=1)
+
+
+def checkout_session_expires_at() -> datetime:
+    return timezone.now() + CHECKOUT_SESSION_TTL
 
 
 class OrderStatus(models.TextChoices):
@@ -88,5 +98,34 @@ class OrderItem(models.Model):
             models.CheckConstraint(
                 condition=models.Q(quantity__gt=0),
                 name="order_item_quantity_gt_0",
+            )
+        ]
+
+
+class CheckoutSession(TimeStampMixin):
+    id = models.UUIDField(
+        primary_key=True,
+        default=uuid.uuid4,
+        editable=False,
+    )
+    product_variant = models.ForeignKey(
+        ProductVariant,
+        on_delete=models.CASCADE,
+        related_name="checkout_sessions",
+    )
+    quantity = models.PositiveIntegerField()
+    expires_at = models.DateTimeField(default=checkout_session_expires_at)
+
+    def __str__(self) -> str:
+        return f"Checkout session {self.pk}"
+
+    class Meta:
+        verbose_name = "Checkout session"
+        verbose_name_plural = "Checkout sessions"
+        ordering = ["-created_at", "-id"]
+        constraints = [
+            models.CheckConstraint(
+                condition=models.Q(quantity__gt=0),
+                name="checkout_session_quantity_gt_0",
             )
         ]

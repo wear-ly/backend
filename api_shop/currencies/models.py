@@ -28,3 +28,31 @@ class Currency(TimeStampMixin):
         indexes = [
             models.Index(fields=["amount"]),
         ]
+        constraints = [
+            models.CheckConstraint(
+                condition=models.Q(amount__gte=0),
+                name="currency_amount_non_negative",
+            ),
+        ]
+
+
+class ExchangeRate(models.Model):
+    from_currency = models.CharField(max_length=3)
+    to_currency = models.CharField(max_length=3)
+    rate = models.DecimalField(max_digits=12, decimal_places=4)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(
+                fields=["from_currency", "to_currency"],
+                name="unique_exchange_rate_pair",
+            ),
+            models.CheckConstraint(
+                condition=models.Q(rate__gt=0),
+                name="exchange_rate_positive",
+            ),
+        ]
+
+    def __str__(self):
+        return f"{self.from_currency}/{self.to_currency}: {self.rate}"
