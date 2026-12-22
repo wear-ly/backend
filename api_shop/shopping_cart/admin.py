@@ -10,8 +10,8 @@ class CartItemInline(admin.TabularInline):
 
 @admin.register(ShoppingCart)
 class ShoppingCartAdmin(admin.ModelAdmin):
-    list_display = ("id", "user", "created_at", "updated_at")
-    search_fields = ("user__email",)
+    list_display = ("id", "user", "guest_token", "created_at", "updated_at")
+    search_fields = ("user__email", "guest_token")
     inlines = (CartItemInline,)
 
 

@@ -52,7 +52,7 @@ class GoogleAuthSerializer(serializers.Serializer):
     token = serializers.CharField(required=True)
     accept_terms = serializers.BooleanField(write_only=True, required=True)
 
-    def validate_token(self, token):
+    def validate_token(self, token: str) -> dict[str, object]:
         try:
             id_info = id_token.verify_oauth2_token(
                 token, requests.Request(), os.getenv("GOOGLE_CLIENT_ID")
@@ -73,12 +73,12 @@ class GoogleAuthSerializer(serializers.Serializer):
         except Exception as e:
             raise serializers.ValidationError(f"Invalid Google token: {str(e)}")
 
-    def validate_accept_terms(self, value):
+    def validate_accept_terms(self, value: object) -> object:
         if value is not True:
             raise serializers.ValidationError("You must accept the user agreement.")
         return value
 
-    def create(self, validated_data):
+    def create(self, validated_data: dict[str, object]) -> dict[str, str]:
         id_info = validated_data.pop("token")
         email = id_info.get("email")
         if not isinstance(email, str) or not email.strip():
@@ -108,6 +108,7 @@ class GoogleAuthSerializer(serializers.Serializer):
                 pass
 
         refresh = RefreshToken.for_user(user)
+        self.user = user
 
         return {
             "refresh": str(refresh),
@@ -134,7 +135,7 @@ class CustomTokenObtainPairSerializer(serializers.Serializer):
     access = serializers.CharField(read_only=True)
     refresh = serializers.CharField(read_only=True)
 
-    def validate(self, attrs):
+    def validate(self, attrs: dict[str, object]) -> dict[str, str]:
         login = attrs.get("email_or_phone").lower().strip()
         password = attrs.get("password")
 
@@ -159,6 +160,7 @@ class CustomTokenObtainPairSerializer(serializers.Serializer):
             raise serializers.ValidationError({"detail": "User account is inactive"})
 
         refresh = RefreshToken.for_user(user_obj)
+        self.user = user_obj
 
         return {
             "refresh": str(refresh),
