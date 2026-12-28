@@ -1,20 +1,39 @@
+from django.db import IntegrityError, transaction
+from rest_framework import mixins, serializers, viewsets
 from rest_framework.generics import ListAPIView
 from rest_framework.permissions import IsAuthenticated
-from rest_framework.viewsets import ModelViewSet
 
 from .models import Favorite
 from .serializers import FavoriteSerializer, FavoriteUserSerializer
+from django.db.models import Prefetch
+from product_images.models import MediaType, ProductImage
+from currencies.services import price_subquery
+from product_variants.models import ProductVariant
 
 
-class FavoriteViewSet(ModelViewSet):
+class FavoriteViewSet(
+    mixins.CreateModelMixin,
+    mixins.ListModelMixin,
+    mixins.RetrieveModelMixin,
+    mixins.DestroyModelMixin,
+    viewsets.GenericViewSet,
+):
     serializer_class = FavoriteSerializer
     permission_classes = [IsAuthenticated]
 
     def get_queryset(self):
-        return Favorite.objects.filter(user=self.request.user)
+        return Favorite.objects.filter(user=self.request.user).order_by(
+            "-created_at", "-id"
+        )
 
     def perform_create(self, serializer):
-        serializer.save(user=self.request.user)
+        try:
+            with transaction.atomic():
+                serializer.save(user=self.request.user)
+        except IntegrityError:
+            raise serializers.ValidationError(
+                {"product_variant": "This product variant is already in favorites."}
+            )
 
 
 class FavoriteUserListAPIView(ListAPIView):
@@ -22,13 +41,31 @@ class FavoriteUserListAPIView(ListAPIView):
     permission_classes = [IsAuthenticated]
 
     def get_queryset(self):
+        variants_qs = (
+            ProductVariant.objects.select_related(
+                "product",
+                "product__brand",
+                "size",
+                "color",
+            )
+            .annotate(
+                price_uah=price_subquery("UAH", "pk"),
+                price_usd=price_subquery("USD", "pk"),
+            )
+            .prefetch_related(
+                Prefetch(
+                    "images",
+                    queryset=ProductImage.objects.filter(
+                        media_type=MediaType.IMAGE
+                    ).order_by("-is_main", "sort_order", "id"),
+                )
+            )
+        )
 
         return (
             Favorite.objects.filter(user=self.request.user)
-            .select_related(
-                "product_variant__product",
-                "product_variant__size",
-                "product_variant__color",
+            .prefetch_related(
+                Prefetch("product_variant", queryset=variants_qs)
             )
-            .prefetch_related("product_variant__images")
+            .order_by("-created_at", "-id")
         )
